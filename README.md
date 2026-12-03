@@ -14,7 +14,7 @@
 
 Prebuilt binaries need no Rust, Bun, or pnpm. Download the matching archives
 from [Rx v0.3.0](https://github.com/samzong/Rx/releases/tag/v0.3.0) and
-[rx-agent v0.2.0](https://github.com/samzong/Rx/releases/tag/rx-agent-v0.2.0).
+[rx-agent v0.3.0](https://github.com/samzong/Rx/releases/tag/rx-agent-v0.3.0).
 Rx archives contain only `rx`. Install both binaries for the steps below.
 
 | Platform | Rx archive | rx-agent archive |
