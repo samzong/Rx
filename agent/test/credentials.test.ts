@@ -111,3 +111,30 @@ test("the CLI logs in from piped input, lists the provider, and logs out", () =>
   const missing = run(["logout", "deepseek"]);
   assert.equal(missing.status, 1);
 });
+
+test("a credential mutation cancelled while queued cannot run or replace a credential", async () => {
+  const store = new FileCredentialStore(tempDir());
+  let release!: () => void;
+  let entered!: () => void;
+  const started = new Promise<void>((resolve) => { entered = resolve; });
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const first = store.modify("deepseek", async () => {
+    entered();
+    await held;
+    return { type: "api_key", key: "original" };
+  });
+  await started;
+  const controller = new AbortController();
+  let called = false;
+  const cancelled = store.modify("deepseek", async () => {
+    called = true;
+    return { type: "api_key", key: "cancelled" };
+  }, { signal: controller.signal });
+  controller.abort();
+  const rejected = assert.rejects(cancelled, { name: "AbortError" });
+  release();
+  await first;
+  await rejected;
+  assert.equal(called, false);
+  assert.deepEqual(await store.read("deepseek"), { type: "api_key", key: "original" });
+});

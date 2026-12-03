@@ -115,8 +115,10 @@ export class FileCredentialStore implements CredentialStore {
       return Promise.reject(new Error(`credentials for "${providerId}" come from the rx launch; run rx-agent login or logout without an rx provider`));
     }
     const run = this.queue.then(async () => {
+      signal?.throwIfAborted();
       await this.lock(signal);
       try {
+        signal?.throwIfAborted();
         return await task();
       } finally {
         try {

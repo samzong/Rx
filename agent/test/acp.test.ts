@@ -216,13 +216,13 @@ test("rx acp speaks ndjson over stdio", async () => {
       const list = await ctx.request(acp.methods.agent.session.list, {});
       const created = await newSession(ctx, home).then(
         () => "created",
-        (error: Error) => error.message,
+        (error: acp.RequestError) => error.code,
       );
       return { init, list, created };
     });
     assert.equal(result.init.agentInfo?.version, JSON.parse(readFileSync(join(import.meta.dirname, "../package.json"), "utf8")).version);
     assert.deepEqual(result.list.sessions, []);
-    assert.match(result.created, /no model selected/);
+    assert.equal(result.created, -32000);
   } finally {
     child.kill();
   }

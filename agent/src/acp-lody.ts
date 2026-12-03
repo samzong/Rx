@@ -40,6 +40,14 @@ export function worktreeProject(meta: unknown): string | undefined {
   return project.originProjectPath;
 }
 
+export function startupModel(meta: unknown): string | undefined {
+  const config = object(object(object(meta)?.lody)?.sessionConfig);
+  if (config?.version !== 1) return;
+  const values = object(config.configOptionValues) ?? {};
+  const model = typeof config.modelId === "string" && config.modelId ? config.modelId : values.model;
+  return typeof model === "string" ? model : undefined;
+}
+
 export async function initialSessionConfig(models: Models, selection: AcpSelection, meta: unknown, booleanSupported: boolean) {
   const supported = getSupportedThinkingLevels(selection.model);
   if (!supported.length) throw acp.RequestError.invalidParams(undefined, "model has no supported thinking levels");
@@ -48,7 +56,7 @@ export async function initialSessionConfig(models: Models, selection: AcpSelecti
   const config = object(object(object(meta)?.lody)?.sessionConfig);
   if (config?.version !== 1) return { selection, normalizedThinking };
   const values = object(config.configOptionValues) ?? {};
-  const model = typeof config.modelId === "string" && config.modelId ? config.modelId : values.model;
+  const model = startupModel(meta);
   if (typeof model === "string") selection = await changeSessionConfig(models, selection, supportsFast, "model", model);
   for (const id of ["thinking", "fast"]) {
     let value = values[id];
