@@ -1,11 +1,12 @@
-import { realpathSync, rmSync } from "node:fs";
+import { readFileSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk/unstable";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { Models } from "@earendil-works/pi-ai";
 import { createRxAgent, systemPrompt } from "./agent.ts";
-import { formatModel, type ModelChoice } from "./models.ts";
+import { CredentialsRequired, formatModel, type ModelChoice } from "./models.ts";
+import { authenticate, authMethods } from "./acp-auth.ts";
 import { configurationSnapshot, changeSessionConfig } from "./acp-config.ts";
 import { supportsFast } from "./acp-fast.ts";
 import type { AcpSelection } from "./acp-state.ts";
@@ -19,7 +20,7 @@ import { hookControl } from "./hooks.ts";
 import type { SkillCommand } from "./skills.ts";
 import { historyUpdates } from "./acp-messages.ts";
 import { contextControl } from "./context-control.ts";
-import { forkTurnId, initialSessionConfig, LODY_CAPABILITIES, lodyMeta, object, SESSION_CAPABILITIES, sessionSteering, steerRequest, worktreeProject } from "./acp-lody.ts";
+import { forkTurnId, initialSessionConfig, LODY_CAPABILITIES, lodyMeta, object, SESSION_CAPABILITIES, sessionSteering, startupModel, steerRequest, worktreeProject } from "./acp-lody.ts";
 import { LODY_EXTENSION_METHODS, type LodySessionMeta, type RateLimitsSnapshot } from "acp-extension-core";
 import { sessionActivityStream } from "./acp-activity.ts";
 import { codexRateLimitEvent, codexRateLimits, codexSubscription } from "./acp-rate-limits.ts";
@@ -31,7 +32,7 @@ import { askUserTool } from "./acp-elicitation.ts";
 export interface AcpOptions {
   home: string;
   models: Models;
-  choose: () => Promise<ModelChoice>;
+  choose: (startupModel?: string) => Promise<ModelChoice>;
 }
 
 
@@ -52,6 +53,9 @@ export function createAcpApp(options: AcpOptions, sessions = new Map<string, Liv
   let answerNotes = false;
   let rateLimits: RateLimitsSnapshot | undefined;
   const opening = new Set<string>();
+  const unused = new Set<string>();
+  let authenticating = false;
+  let credentialFormSupported = false;
 
   const snapshot = (selection: AcpSelection) => configurationSnapshot(options.models, selection, booleanSupported);
 
@@ -67,10 +71,12 @@ export function createAcpApp(options: AcpOptions, sessions = new Map<string, Liv
     let choice: ModelChoice;
     let prompt: ReturnType<typeof systemPrompt>;
     try {
-      choice = settings?.selection ?? await options.choose();
+      choice = settings?.selection ?? await options.choose(startupModel(settings?.meta));
       if (settings?.requireCwd) realpathSync(cwd);
       prompt = systemPrompt(cwd);
     } catch (error) {
+      if (error instanceof CredentialsRequired) throw acp.RequestError.authRequired(undefined, error.message);
+      if (startupModel(settings?.meta) !== undefined) throw acp.RequestError.invalidParams(undefined, error instanceof Error ? error.message : String(error));
       throw acp.RequestError.internalError(undefined, error instanceof Error ? error.message : String(error));
     }
     const hooks = loadHooks(options.home);
@@ -97,6 +103,7 @@ export function createAcpApp(options: AcpOptions, sessions = new Map<string, Liv
         onProviderStreamEvent: (event, model) => reportRateLimits(codexRateLimitEvent(event, model)),
       });
       await hookControl(agent)?.start(origins ? "resume" : "startup", signal);
+      signal.throwIfAborted();
       const live: LiveSession = { agent, log, selection, mcp, commands: prompt.commands, steering: sessionSteering(agent), usage: new SessionUsage(), running: false, manual: false, cancelled: false, configuring: false };
       if (normalizedThinking) await client.notify(acp.methods.client.session.update, { sessionId: log.id, update: { sessionUpdate: "config_option_update", configOptions: configuration.configOptions } });
       sessions.set(log.id, live);
@@ -130,6 +137,14 @@ export function createAcpApp(options: AcpOptions, sessions = new Map<string, Liv
           const control = contextControl(live.agent);
           control.abort();
           void Promise.allSettled([live.agent.waitForIdle(), control.waitForIdle()]).then(() => live.mcp.close());
+          if (unused.has(live.log.id)) {
+            try {
+              const records = readFileSync(live.log.path, "utf8").trim().split("\n").map((line) => JSON.parse(line) as { type: string });
+              if (!records.every((record) => record.type === "session" || record.type === "session_metadata")) continue;
+              rmSync(live.log.path);
+              unlockSession(options.home, live.log.id);
+            } catch {}
+          }
         }
       }, { once: true });
     })
@@ -137,6 +152,8 @@ export function createAcpApp(options: AcpOptions, sessions = new Map<string, Liv
       booleanSupported = params.clientCapabilities?.session?.configOptions?.boolean != null;
       compactionSupported = params.clientCapabilities?.session?.compaction != null;
       elicitationSupported = params.clientCapabilities?.elicitation?.form != null;
+      const credentialForm = object(object(params.clientCapabilities?.auth?._meta?.lody)?.credentialForm);
+      credentialFormSupported = elicitationSupported && credentialForm?.version === 1;
       const elicitation = object(object(params.clientCapabilities?._meta?.lody)?.elicitation);
       answerNotes = elicitation?.version === 1 && elicitation.answerNotes === true;
       const available = await options.models.getAvailable();
@@ -149,16 +166,29 @@ export function createAcpApp(options: AcpOptions, sessions = new Map<string, Liv
           sessionCapabilities: SESSION_CAPABILITIES,
           _meta: lodyMeta(LODY_CAPABILITIES),
         },
-        authMethods: [],
+        authMethods: authMethods(options.models),
         agentInfo: { name: "rx", title: "Rx", version: VERSION },
       };
     })
+    .onRequest(acp.methods.agent.authenticate, async ({ params, requestId, client, signal }) => {
+      if (!credentialFormSupported) throw acp.RequestError.invalidRequest(undefined, "login requires Lody credentialForm v1 and form elicitation; run rx-agent login deepseek on the agent machine");
+      if (authenticating) throw acp.RequestError.invalidRequest(undefined, "login is already in progress");
+      authenticating = true;
+      try {
+        await authenticate(options.models, params.methodId, requestId, client, signal);
+        return {};
+      } finally {
+        authenticating = false;
+      }
+    })
     .onRequest(acp.methods.agent.session.new, async ({ params, client, signal }) => {
       const { live, configuration } = await open(params.cwd, () => ({ log: SessionLog.create(options.home, params.cwd), messages: [] }), params.mcpServers, signal, client, { requireCwd: true, newLog: true, meta: params._meta });
+      unused.add(live.log.id);
       await client.notify(acp.methods.client.session.update, { sessionId: live.log.id, update: availableCommands(live.commands) });
       return { sessionId: live.log.id, ...configuration };
     })
     .onRequest(acp.methods.agent.session.fork, async ({ params, client, signal }) => {
+      unused.delete(params.sessionId);
       const turnId = forkTurnId(params._meta);
       try {
         readSessionHeader(options.home, params.sessionId);
@@ -177,6 +207,7 @@ export function createAcpApp(options: AcpOptions, sessions = new Map<string, Liv
       return { sessionId: live.log.id, ...configuration };
     })
     .onRequest(acp.methods.agent.session.load, async ({ params, client, signal }) => {
+      unused.delete(params.sessionId);
       const previous = sessions.get(params.sessionId);
       if (opening.has(params.sessionId) || previous?.running || previous?.configuring) throw acp.RequestError.invalidRequest(undefined, "session is running or changing configuration");
       let cwd: string;
@@ -216,6 +247,7 @@ export function createAcpApp(options: AcpOptions, sessions = new Map<string, Liv
       }
     })
     .onRequest(acp.methods.agent.session.setConfigOption, async ({ params, client }) => {
+      unused.delete(params.sessionId);
       const live = get(params.sessionId);
       if (live.running || live.configuring) throw acp.RequestError.invalidRequest(undefined, "session is running or changing configuration");
       if (params.configId === "fast" && !booleanSupported) throw acp.RequestError.invalidParams(undefined, "client does not support boolean configuration options");
@@ -253,7 +285,10 @@ export function createAcpApp(options: AcpOptions, sessions = new Map<string, Liv
         && (!params.modelId || params.modelId === live.selection.model.id || params.modelId === formatModel(live.selection.model));
       return supported && rateLimits ? rateLimits : { rateLimits: [] };
     })
-    .onRequest(acp.methods.agent.session.prompt, ({ params, client, signal }) => promptSession(get(params.sessionId), params, client, signal, compactionSupported))
+    .onRequest(acp.methods.agent.session.prompt, ({ params, client, signal }) => {
+      unused.delete(params.sessionId);
+      return promptSession(get(params.sessionId), params, client, signal, compactionSupported);
+    })
     .onNotification(acp.methods.agent.session.cancel, ({ params }) => {
       const live = sessions.get(params.sessionId);
       if (!live?.running) return;

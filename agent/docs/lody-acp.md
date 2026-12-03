@@ -45,22 +45,13 @@ An active ordinary ACP prompt can queue input before the agent loop starts.
 Manual `/compact` does not accept steering. Pending messages cannot enter a later prompt.
 The existing RX-CANCEL-001 process and request cancellation rules still apply.
 
+## Login and first model
+
+See [ACP onboarding](acp-onboarding.md#login-and-first-model).
+
 ## Startup configuration
 
-`session/new` and `session/load` accept `_meta.lody.sessionConfig`:
-`{version:1, modelId?, configOptionValues}`.
-Rx applies model, thinking, then Fast before the first snapshot or agent.
-A nonempty string `modelId` overrides `configOptionValues.model`.
-`changeSessionConfig` checks credentials, validates thinking, clamps thinking on model changes, and resets Fast.
-Fast requires boolean client support. Unsupported models ignore saved `fast:false` and reject `fast:true`.
-
-Startup thinking uses the nearest supported level (pi-ai `clampThinkingLevel`) for recognized unsupported levels.
-The response and `config_option_update` report the actual configuration.
-Explicit setters reject unsupported thinking.
-Unknown names, invalid types, and other invalid option values fail with `invalidParams`.
-
-Unknown keys are ignored. A malformed `modelId` or option map does not discard the other's valid values.
-Without version 1, Rx uses launch defaults. Model choices stay out of the session log.
+See [ACP startup configuration](acp-onboarding.md#startup-configuration).
 
 ## Logical project identity
 

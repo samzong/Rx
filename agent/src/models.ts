@@ -8,6 +8,8 @@ export interface ModelChoice {
   thinking: ThinkingLevel;
 }
 
+export class CredentialsRequired extends Error {}
+
 export function formatModel(model: Model<Api>): string {
   return `${model.provider}/${model.id}`;
 }
@@ -36,7 +38,7 @@ export async function resolveModel(models: Models, spec: string | undefined, thi
   const model = models.getModel(provider, id);
   if (!model) throw new Error(`unknown model "${id}" for provider "${provider}"; run "rx-agent models" to list models`);
   if (!(await models.checkAuth(provider))) {
-    throw new Error(`no credentials for provider "${provider}"; run rx-agent login ${provider} or set its API key environment variable`);
+    throw new CredentialsRequired(`no credentials for provider "${provider}"; run rx-agent login ${provider} or set its API key environment variable`);
   }
   const level = parseThinking(thinking);
   return { model, thinking: clampThinkingLevel(model, level) as ThinkingLevel };

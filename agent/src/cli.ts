@@ -9,6 +9,7 @@ import { configPath, loadConfig, rxHome } from "./config.ts";
 import { deviceId, FileCredentialStore } from "./credentials.ts";
 import { login, terminalInteraction } from "./login.ts";
 import { formatModel, parseThinking, resolveModel, type ModelChoice } from "./models.ts";
+import { resolveAcpModel } from "./acp-model.ts";
 import { applyHandoff, parseHandoff, PROVIDER_ENV } from "./rx-provider.ts";
 import { listSessions, readSessionHeader, SessionLog } from "./session-log.ts";
 import { runPrint, runRepl } from "./terminal.ts";
@@ -128,10 +129,11 @@ async function main(argv: string[]): Promise<number> {
     return 0;
   }
 
-  const choose = async (): Promise<ModelChoice> => {
+  const choose = async (startupModel?: string): Promise<ModelChoice> => {
     const thinking = values.thinking ?? config.thinking;
     parseThinking(thinking);
-    const explicit = values.model ?? (process.env.RX_MODEL || undefined);
+    const explicit = startupModel ?? values.model ?? (process.env.RX_MODEL || undefined);
+    if (command === "acp" && !launch) return resolveAcpModel(models, credentials, explicit ?? config.model, thinking);
     if (explicit || !launch) return resolveModel(models, explicit ?? config.model, thinking);
     const fallback = `${launch.id}/${launch.defaultModel}`;
     if (!config.model) {
