@@ -7,7 +7,7 @@ GIT_DIRTY := $(shell git status --porcelain 2>/dev/null)
 RX_BUILD := $(if $(GIT_COMMIT),$(GIT_COMMIT)$(if $(GIT_DIRTY),$(shell date -u "+, dirty, built %Y-%m-%dT%H:%MZ")))
 unexport RX_BUILD
 
-.PHONY: build release check audit fmt lint test agent agent-deps agent-check eval eval-image eval-lifecycle install uninstall
+.PHONY: build release check audit fmt lint test gateway-check agent agent-deps agent-check eval eval-image eval-lifecycle install uninstall
 
 build:
 	$(CARGO) build --locked
@@ -15,7 +15,10 @@ build:
 release:
 	$(CARGO) build --locked --release
 
-check: audit fmt lint test
+check: audit fmt lint test gateway-check
+
+gateway-check: build agent-deps
+	node scripts/check-magpie-gateway.mjs
 
 audit:
 	$(CARGO) audit --file Cargo.lock

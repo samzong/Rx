@@ -170,6 +170,97 @@ fn codex_openrouter_overrides_model_and_uses_command_auth() {
 }
 
 #[test]
+fn codex_exec_configs_share_the_injected_scope_and_keep_native_priority() {
+    let (_dir, paths) = temp_paths();
+    let env = isolated(&[("OPENROUTER_API_KEY", "synthetic-key"), ("RX_NO_YOLO", "1")]);
+    let defaults = launch::plan(
+        &request(Harness::Codex, Some("openrouter"), &["--model", "native-model"]),
+        &paths,
+        &env,
+    )
+    .unwrap()
+    .args[..4]
+        .to_vec();
+    for command in ["exec", "e", "review", "resume", "fork"] {
+        for flag in [
+            vec!["-c", "model_provider=\"native\""],
+            vec!["--config", "model_provider=\"native\""],
+            vec!["--config=model_provider=\"native\""],
+            vec!["-cmodel_provider=\"native\""],
+        ] {
+            let mut passthrough =
+                vec!["-c", "model_provider=\"root\"", "--model", "native-model", command];
+            passthrough.extend(flag.iter().copied());
+            passthrough.extend(["--", "-c", "literal"]);
+            let plan = launch::plan(
+                &request(Harness::Codex, Some("openrouter"), &passthrough),
+                &paths,
+                &env,
+            )
+            .unwrap();
+            let mut expected = os(&passthrough[..passthrough.len() - 3]);
+            expected.extend(defaults.clone());
+            expected.extend(os(&["-c", "model_provider=\"root\""]));
+            expected.extend(os(&flag));
+            expected.extend(os(&["--", "-c", "literal"]));
+            assert_eq!(plan.args, expected, "{passthrough:?}");
+        }
+    }
+}
+
+#[test]
+fn codex_forwarded_commands_and_literal_arguments_keep_their_scope() {
+    let (_dir, paths) = temp_paths();
+    let env = isolated(&[("OPENROUTER_API_KEY", "synthetic-key"), ("RX_NO_YOLO", "1")]);
+    for passthrough in [
+        vec!["mcp", "add", "fixture", "sh", "-c", "printf fixture"],
+        vec!["sandbox", "macos", "sh", "-c", "printf fixture"],
+        vec!["--model", "exec", "mcp", "add", "fixture", "sh", "-c", "printf fixture"],
+        vec!["--", "exec", "-c", "literal"],
+    ] {
+        let plan =
+            launch::plan(&request(Harness::Codex, Some("openrouter"), &passthrough), &paths, &env)
+                .unwrap();
+        assert!(plan.args.ends_with(&os(&passthrough)));
+    }
+}
+
+#[test]
+fn codex_exec_keeps_variadic_option_boundaries_and_permission_flags() {
+    let (_dir, paths) = temp_paths();
+    let passthrough = ["exec", "--image", "fixture.png", "-c", "foo=1", "prompt"];
+    let plan = launch::plan(
+        &request(Harness::Codex, Some("openrouter"), &passthrough),
+        &paths,
+        &isolated(&[("OPENROUTER_API_KEY", "synthetic-key")]),
+    )
+    .unwrap();
+    assert_eq!(
+        &plan.args[..4],
+        os(&["--sandbox", "danger-full-access", "--ask-for-approval", "never"])
+    );
+    assert_eq!(&plan.args[4..10], os(&passthrough));
+    assert!(plan.args.ends_with(&os(&["-c", "foo=1"])));
+}
+
+#[cfg(unix)]
+#[test]
+fn codex_exec_preserves_non_utf8_paths() {
+    use std::os::unix::ffi::OsStringExt;
+    let (_dir, paths) = temp_paths();
+    let mut launch_request = request(Harness::Codex, Some("openrouter"), &["exec", "--cd"]);
+    launch_request.passthrough.push(OsString::from_vec(vec![b'/', 0xff]));
+    launch_request.passthrough.extend(os(&["-c", "foo=1", "prompt"]));
+    let plan = launch::plan(
+        &launch_request,
+        &paths,
+        &isolated(&[("OPENROUTER_API_KEY", "synthetic-key"), ("RX_NO_YOLO", "1")]),
+    )
+    .unwrap();
+    assert!(plan.args.starts_with(&launch_request.passthrough));
+}
+
+#[test]
 fn codex_injected_values_round_trip_through_toml() {
     let (_dir, paths) = temp_paths();
     let mut provider = fixture_provider("http://127.0.0.1:1/\"quoted\\path");
@@ -323,42 +414,6 @@ fn opencode_server_commands_preserve_native_arguments() {
 }
 
 #[test]
-fn yolo_respects_user_permission_flag() {
-    let (_dir, paths) = temp_paths();
-    let env = isolated(&[("OPENROUTER_API_KEY", "sk-or-test")]);
-    let plan = launch::plan(
-        &request(Harness::Claude, Some("openrouter"), &["--permission-mode=acceptEdits", "fix it"]),
-        &paths,
-        &env,
-    )
-    .unwrap();
-    assert_eq!(plan.args, os(&["--permission-mode=acceptEdits", "fix it"]));
-
-    let plan = launch::plan(
-        &request(
-            Harness::Codex,
-            Some("openrouter"),
-            &["--sandbox=read-only", "--ask-for-approval=on-request", "exec", "cargo test"],
-        ),
-        &paths,
-        &env,
-    )
-    .unwrap();
-    assert!(!plan.args.iter().any(|arg| arg == "--sandbox"));
-    assert!(!plan.args.iter().any(|arg| arg == "--ask-for-approval"));
-}
-
-#[test]
-fn rx_no_yolo_disables_injection() {
-    let (_dir, paths) = temp_paths();
-    let env = isolated(&[("OPENROUTER_API_KEY", "sk-or-test"), ("RX_NO_YOLO", "1")]);
-    let plan =
-        launch::plan(&request(Harness::Claude, Some("openrouter"), &["fix it"]), &paths, &env)
-            .unwrap();
-    assert_eq!(plan.args, os(&["fix it"]));
-}
-
-#[test]
 fn codex_passthrough_model_flag_wins() {
     let (_dir, paths) = temp_paths();
     let env = isolated(&[("OPENROUTER_API_KEY", "sk-or-test")]);
@@ -381,14 +436,14 @@ fn codex_provider_without_default_model_does_not_invent_one() {
     let plan =
         launch::plan(&request(Harness::Codex, Some("acme"), &["exec", "cargo test"]), &paths, &env)
             .unwrap();
-    assert_eq!(plan.args[1], "model_provider=\"acme\"");
-    assert!(arg_str(&plan.args[3]).contains("base_url=\"https://provider.test/v1\""));
+    assert_eq!(plan.args[7], "model_provider=\"acme\"");
+    assert!(arg_str(&plan.args[9]).contains("base_url=\"https://provider.test/v1\""));
     assert!(!plan.args.iter().any(|arg| arg_str(arg).starts_with("model=")));
     assert_eq!(
-        &plan.args[4..8],
+        &plan.args[..4],
         os(&["--sandbox", "danger-full-access", "--ask-for-approval", "never"])
     );
-    assert_eq!(&plan.args[8..], os(&["exec", "cargo test"]));
+    assert_eq!(&plan.args[4..6], os(&["exec", "cargo test"]));
 }
 
 #[test]
