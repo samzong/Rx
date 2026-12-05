@@ -10,6 +10,7 @@ use crate::catalog::{self, openai_base};
 use crate::claude_catalog::{self, SeedOutcome};
 
 mod claude;
+mod codex;
 mod permissions;
 
 use crate::config::{AuthMode, Paths};
@@ -256,8 +257,7 @@ fn inject(
                 args.push(OsString::from("-c"));
                 args.push(OsString::from(format!("model={}", toml_edit::Value::from(model))));
             }
-            args.extend(request.passthrough.iter().cloned());
-            plan.args = args;
+            plan.args = codex::args(&request.passthrough, args);
             plan.env_set = vec![(provider.env.clone(), key.to_string())];
         }
         Harness::OpenCode => {

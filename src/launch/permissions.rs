@@ -30,7 +30,11 @@ pub(super) fn apply_yolo(request: &LaunchRequest, plan: &mut LaunchPlan, env: &E
             }
             (
                 &["--sandbox", "danger-full-access", "--ask-for-approval", "never"],
-                plan.args.len().saturating_sub(request.passthrough.len()),
+                if super::codex::execution_command(&request.passthrough) {
+                    0
+                } else {
+                    plan.args.len().saturating_sub(request.passthrough.len())
+                },
             )
         }
         Harness::OpenCode => {
@@ -66,11 +70,18 @@ pub(super) fn apply_yolo(request: &LaunchRequest, plan: &mut LaunchPlan, env: &E
 fn codex_user_sets_sandbox(passthrough: &[OsString]) -> bool {
     let mut args = passthrough.iter();
     while let Some(arg) = args.next() {
-        if (arg == "-c" || arg == "--config")
-            && args.next().and_then(|value| value.to_str()).is_some_and(|value| {
-                value.starts_with("sandbox_mode=") || value.starts_with("approval_policy=")
+        let value = if arg == "-c" || arg == "--config" {
+            args.next().and_then(|value| value.to_str())
+        } else {
+            arg.to_str().and_then(|arg| {
+                arg.strip_prefix("--config=")
+                    .or_else(|| arg.strip_prefix("-c="))
+                    .or_else(|| arg.strip_prefix("-c"))
             })
-        {
+        };
+        if value.and_then(|value| value.split_once('=')).is_some_and(|(key, _)| {
+            matches!(key.trim(), "sandbox_mode" | "approval_policy" | "default_permissions")
+        }) {
             return true;
         }
     }

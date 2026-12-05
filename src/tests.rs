@@ -6,6 +6,7 @@ mod dsh;
 mod install_update;
 #[cfg(unix)]
 mod kimi_lease;
+mod launch_permissions;
 mod launch_routes;
 mod pi;
 mod provider_config;

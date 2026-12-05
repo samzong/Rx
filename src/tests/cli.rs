@@ -5,6 +5,21 @@ fn launch_syntax_preserves_harness_provider_and_literal_arguments() {
     use Harness::*;
     type LaunchCase<'a> = (&'a [&'a str], Harness, Option<&'a str>, &'a [&'a str]);
     let cases: &[LaunchCase<'_>] = &[
+        (
+            &[
+                "rx",
+                "--provider",
+                "magpie",
+                "codex",
+                "exec",
+                "-c",
+                "model_reasoning_effort=\"none\"",
+                "PONG",
+            ],
+            Codex,
+            Some("magpie"),
+            &["exec", "-c", "model_reasoning_effort=\"none\"", "PONG"],
+        ),
         (&["/usr/local/bin/rxc", "fix login"], Claude, None, &["fix login"]),
         (&["rxa", "-p", "cargo test"], Agent, None, &["-p", "cargo test"]),
         (&["rxc", "--provider", "acme"], Claude, Some("acme"), &[]),
