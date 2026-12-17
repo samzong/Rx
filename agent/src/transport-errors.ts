@@ -4,6 +4,7 @@ import type { Api, SimpleStreamOptions } from "@earendil-works/pi-ai";
 const FETCH_APIS = new Set<Api>([
   "openai-completions", "openai-responses", "azure-openai-responses",
   "openai-codex-responses", "anthropic-messages", "mistral-conversations", "pi-messages",
+  "google-generative-ai", "google-vertex", "google-interactions",
 ]);
 const ERROR_CODES = new Set([
   ...Object.keys(constants.errno),
