@@ -1,9 +1,9 @@
 overrides:
   cross-spawn@7.0.6: 7.1.1
   minimatch@10.2.6: 11.0.10
-  minimatch@11.0.3: 11.0.10
+  minimatch@11.0.9: 11.0.10
   semver@7.8.5: 7.8.6
-  undici@8.10.2: 8.12.3
+  undici@8.10.2: 8.12.4
 
 allowBuilds:
   "@google/genai": false

@@ -117,7 +117,7 @@ Fixed thinking exposes only `high` and omits the format. It sends neither
 
 Tokener Kimi models need these controls on Chat rather than Responses.
 A data-only effort map cannot select that protocol or express a toggle payload.
-A custom payload adapter duplicates behavior that pi-ai 1.5.0 already provides.
+A custom payload adapter duplicates behavior that pi-ai 1.10.0 already provides.
 The launcher selects Chat only for the exact bundled endpoint and model entry.
 Messages routing, other models, and endpoint overrides retain their existing paths.
 
@@ -141,7 +141,7 @@ Fast requests priority service and can use more subscription allowance ([Speed d
 The server chooses the actual tier. A successful priority request can receive default service and does not prove Fast delivery.
 If Codex changes supported tiers, review the model list.
 The strongest alternative is the low-level `stream` API with `serviceTier`.
-Rx retains `streamSimple` for thinking-level conversion and `onPayload` forwarding in pi-ai 1.5.0.
+Rx retains `streamSimple` for thinking-level conversion and `onPayload` forwarding in pi-ai 1.10.0.
 If the dependency changes, run a payload probe to test that forwarding.
 
 Lody sends workspace MCP servers through ACP new and load.

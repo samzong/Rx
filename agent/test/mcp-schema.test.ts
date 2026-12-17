@@ -4,7 +4,8 @@ import { Type } from "typebox";
 import { type Context, type JsonObject, type Tool, validateToolArguments } from "@earendil-works/pi-ai";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import { createRxAgent } from "../src/agent.ts";
-import { connectMcp, mcpStreamOptions } from "../src/mcp.ts";
+import { connectMcp } from "../src/mcp.ts";
+import { tokenerMcpStreamOptions } from "../src/mcp-tokener.ts";
 import { applyHandoff, type Handoff } from "../src/rx-provider.ts";
 import { SessionLog } from "../src/session-log.ts";
 import { tempDir } from "./helpers.ts";
@@ -82,7 +83,7 @@ test("Anthropic inline tool definitions retain their own reference targets after
   ] };
   let body: Record<string, any> | undefined;
   let observed = false;
-  const stream = models.streamSimple(model, context, mcpStreamOptions(model, context, {
+  const stream = models.streamSimple(model, context, tokenerMcpStreamOptions(model, {
     apiKey: "local-fixture", maxRetries: 0,
     onPayload: (payload) => { observed = true; return { ...payload as object, metadata: { user_id: "fixture" } }; },
     fetch: async (_url, init) => { body = JSON.parse(init!.body as string); return response("anthropic-messages"); },
@@ -115,7 +116,7 @@ test("Tokener MCP schemas preserve literal $ref arguments and constraints withou
     const capture = async (tokener: boolean) => {
       const { models, model: selected } = provider(api, tokener ? "tokener" : "fixture");
       let body: Record<string, any> | undefined;
-      const options = mcpStreamOptions(selected, context, {
+      const options = tokenerMcpStreamOptions(selected, {
         apiKey: "local-fixture", maxRetries: 0,
         fetch: async (_url, init) => { body = JSON.parse(init!.body as string); return response(api); },
       });
@@ -148,7 +149,7 @@ test("Tokener MCP schemas preserve literal $ref arguments and constraints withou
     if (api === "anthropic-messages") {
       const root = { type: "object", properties: { $ref: { type: "string" } }, required: ["$ref"], additionalProperties: false };
       const payload = { messages: [{ content: [{ type: "tool_addition", tool: { type: "tool_definition", definition: { name: tool.name, input_schema: root } } }] }] };
-      const options = mcpStreamOptions({ ...model, provider: "tokener" }, context, {});
+      const options = tokenerMcpStreamOptions({ ...model, provider: "tokener" }, {});
       const rewritten = await options.onPayload!(payload, model) as typeof payload;
       const parameters = rewritten.messages[0]!.content[0]!.tool.definition.input_schema;
       assert.equal(Object.hasOwn(parameters.properties, "$ref"), false);

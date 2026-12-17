@@ -23,7 +23,7 @@ The selected model must support any supplied images.
 Missing, idle, cancelled, or manually compacting sessions reject the request with `invalidRequest`.
 A duplicate pending `steerId` also fails with `invalidRequest`.
 
-Rx calls pi-agent-core 1.5.0 `Agent.steer()` without starting another ACP prompt.
+Rx calls pi-agent-core 1.10.0 `Agent.steer()` without starting another ACP prompt.
 The current model call or tool finishes before pi consumes the queue.
 The queued message enters the append-only log as an `acp` user message.
 `session/load` replays it as user input through the existing history conversion.
@@ -243,7 +243,7 @@ Cancel another turn and answer an `ask_user` question. Each completed turn must 
 ## Subscription rate limits
 
 Rx advertises `rateLimits: {version: 1}` for push only.
-For working and summary requests, pi-ai 1.5.0 `onProviderStreamEvent` supplies `codex.rate_limits` events over WebSocket or SSE.
+For working and summary requests, pi-ai 1.10.0 `onProviderStreamEvent` supplies `codex.rate_limits` events over WebSocket or SSE.
 `onResponse` also supplies SSE headers. Rx preserves pi-ai's default WebSocket-first transport and cached-context continuation.
 Only `openai-codex` with API `openai-codex-responses` at `https://chatgpt.com/backend-api` supplies quota.
 Other providers, including Tokener, emit no quota push and return `{rateLimits: []}` to queries.
